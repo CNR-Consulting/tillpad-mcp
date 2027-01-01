@@ -100,12 +100,12 @@ server.tool(
 
 server.tool(
   "manage_billing",
-  "Payment helpers. Use action=machine_pay to learn how to unlock Pro or buy an agent SKU with Stripe Machine Payments. Returns sku, amount, currency, periodDays, and the POST URL the agent must call with an MPP Payment credential. This call does not charge. Default sku is pro_prepaid_30d. Use action=portal for a Stripe Customer Portal URL (subscription and invoices, for a human). Returns {url}. Fails when the account cannot open a portal. Use action=purchases to list local MPP purchases and logged Stripe events. Returns purchases and a cursor. Pass includeStripe=true to merge unlogged Stripe charges when a customer exists. No quota spend and no email. Sibling bootstrap_agent creates the account first. get_usage reads quotas. ACL is not consulted (billing_machine_pay, billing_portal, and billing_purchases_list were ungated).",
+  "Payment helpers. Use action=machine_pay to learn how to unlock Pro or buy an agent SKU with Stripe Machine Payments. Returns sku, amount, currency, periodDays, and the POST URL the agent must call with an MPP Payment credential. This call does not charge. Default sku is pro_prepaid_30d. Use action=portal for a Stripe Customer Portal URL (subscription and invoices, for a human). Returns {url}. Fails when the account cannot open a portal. Use action=purchases to list local MPP purchases and logged Stripe events. Returns purchases and a cursor. Pass includeStripe=true to merge unlogged Stripe charges when a customer exists. Use action=usage for the account billing audit trail: daily per-key meter rollups plus Stripe meter outbox batches for one period (periodYm YYYY-MM or YYYY-MM-DD, optional format json|csv). No quota spend and no email. Sibling bootstrap_agent creates the account first. get_usage reads quotas. ACL is not consulted (billing_machine_pay, billing_portal, billing_purchases_list, and billing_usage were ungated).",
   {
     action: z
-      .enum(["machine_pay", "portal", "purchases"])
+      .enum(["machine_pay", "portal", "purchases", "usage"])
       .describe(
-        "machine_pay: MPP instructions (former billing_machine_pay). portal: Stripe Customer Portal URL (former billing_portal). purchases: payment history (former billing_purchases_list). Required. No default.",
+        "machine_pay: MPP instructions (former billing_machine_pay). portal: Stripe Customer Portal URL (former billing_portal). purchases: payment history (former billing_purchases_list). usage: daily ledger + billed overage batches (billing_usage / GET /api/billing/usage). Required. No default.",
       ),
     sku: z
       .enum([
@@ -116,25 +116,37 @@ server.tool(
       ])
       .optional()
       .describe(
-        "Agent SKU for action=machine_pay. Default pro_prepaid_30d. Top-up SKUs require active Pro. Ignored by portal and purchases.",
+        "Agent SKU for action=machine_pay. Default pro_prepaid_30d. Top-up SKUs require active Pro. Ignored by portal, purchases, and usage.",
       ),
     limit: z
       .number()
       .optional()
       .describe(
-        "Page size for action=purchases. Default 20, maximum 100. Ignored by machine_pay and portal.",
+        "Page size for action=purchases. Default 20, maximum 100. Ignored by machine_pay, portal, and usage.",
       ),
     cursor: z
       .string()
       .optional()
       .describe(
-        "Opaque cursor from a previous purchases page. Omit for the first page. Ignored by machine_pay and portal.",
+        "Opaque cursor from a previous purchases page. Omit for the first page. Ignored by machine_pay, portal, and usage.",
       ),
     includeStripe: z
       .boolean()
       .optional()
       .describe(
-        "When action=purchases and true, merge Stripe charges and invoices that are not already logged locally. Default false. Ignored by machine_pay and portal.",
+        "When action=purchases and true, merge Stripe charges and invoices that are not already logged locally. Default false. Ignored by machine_pay, portal, and usage.",
+      ),
+    periodYm: z
+      .string()
+      .optional()
+      .describe(
+        "Period key for action=usage: YYYY-MM (calendar) or YYYY-MM-DD (Stripe period start). Omit for the current period. Ignored by other actions.",
+      ),
+    format: z
+      .enum(["json", "csv"])
+      .optional()
+      .describe(
+        "Response shape for action=usage. Default json. csv returns a single text/csv string in content. Ignored by other actions.",
       ),
   },
   async () => stub(),
@@ -188,7 +200,7 @@ server.tool(
       .array(z.string())
       .optional()
       .describe(
-        "ACL allow-list of per-operation names stored on the key. These are the names REST and metering already use. Examples: usage_get, usage_periods_list, budget_get, budget_estimate, billing_machine_pay, kvp_put, kvp_get, kvp_delete, kvp_list, memory_put, memory_get, memory_search, file_upload, files_list, files_types, file_get, file_delete, rag_note, rag_search, inspect_storage, run_finish, keys_create, keys_list, keys_revoke, support_contact, inbox_create, inbox_list, inbox_get, inbox_delete, inbox_messages_list, inbox_message_get, inbox_message_raw, inbox_attachment_get, inbox_webhook_create, inbox_webhook_list, inbox_webhook_delete, inbox_webhook_deliveries_list, inbox_audit_list, inbox_blocklist_list, inbox_blocklist_add, inbox_blocklist_delete, schedule_create, schedule_list, schedule_get, schedule_delete, schedule_runs_list. Merged MCP tools check the matching name per action (manage_kv action=put checks kvp_put, search_documents source=documents checks rag_search, search_documents source=memory checks memory_search, index_document kind=file checks file_upload, index_document kind=note checks rag_note). Omit to allow every operation. Names outside this list are dropped.",
+        "ACL allow-list of per-operation names stored on the key. These are the names REST and metering already use. Examples: usage_get, usage_periods_list, budget_get, budget_estimate, billing_machine_pay, kvp_put, kvp_get, kvp_delete, kvp_list, memory_put, memory_get, memory_search, file_upload, files_list, files_types, file_get, file_delete, rag_note, rag_search, inspect_storage, run_finish, keys_create, keys_list, keys_revoke, support_contact, inbox_create, inbox_list, inbox_get, inbox_delete, inbox_messages_list, inbox_message_get, inbox_message_raw, inbox_attachment_get, inbox_webhook_create, inbox_webhook_list, inbox_webhook_delete, inbox_webhook_deliveries_list, inbox_audit_list, inbox_blocklist_list, inbox_blocklist_add, inbox_blocklist_delete, inbox_filters_get, inbox_filters_put, inbox_filters_delete, inbox_filters_test, schedule_create, schedule_list, schedule_get, schedule_delete, schedule_runs_list. Merged MCP tools check the matching name per action (manage_kv action=put checks kvp_put, search_documents source=documents checks rag_search, search_documents source=memory checks memory_search, index_document kind=file checks file_upload, index_document kind=note checks rag_note). Omit to allow every operation. Names outside this list are dropped.",
       ),
     opBudget: z
       .number()
@@ -565,6 +577,54 @@ server.tool(
       .string()
       .optional()
       .describe("Blocklist entry id. Required for action=delete. Omit for list and add."),
+  },
+  async () => stub(),
+);
+
+server.tool(
+  "manage_inbox_filters",
+  "Per-inbox inbound email filters that run after the sender blocklist and rate limits and before storage or webhook delivery. action=get returns the filter config and ordered rules with match counters (ACL inbox_filters_get). action=put replaces the full config: defaultAction, failMode, and rules with nested AND/OR/NOT conditions (ACL inbox_filters_put). Requires an active paid or sandbox plan. Actions are allow, drop, store_only, and tag. action=delete removes all filters for the inbox (ACL inbox_filters_delete). action=test dry-runs a sample raw MIME or structured message without storing (ACL inbox_filters_test). Caps: 50 rules, nested depth 3, regex safety limits. Free accounts get subscription_required on put/test. List/get/delete remain available without a plan for cleanup. No quota spend.",
+  {
+    action: z
+      .enum(["get", "put", "delete", "test"])
+      .describe(
+        "get checks ACL inbox_filters_get. put checks inbox_filters_put and replaces the config. delete checks inbox_filters_delete. test checks inbox_filters_test and dry-runs a sample. Required. No default.",
+      ),
+    inboxId: z
+      .string()
+      .describe("Inbox id these filters apply to. Required for every action."),
+    enabled: z
+      .boolean()
+      .optional()
+      .describe("Whether filters are active. Used by action=put. Default true."),
+    defaultAction: z
+      .enum(["allow", "drop", "store_only"])
+      .optional()
+      .describe(
+        "Action when no rule matches. Used by action=put. Default allow.",
+      ),
+    failMode: z
+      .enum(["allow", "drop", "store_only"])
+      .optional()
+      .describe(
+        "Action when filter evaluation fails. Used by action=put. Default allow.",
+      ),
+    rules: z
+      .array(z.record(z.unknown()))
+      .optional()
+      .describe(
+        "Ordered rules for action=put. Each rule needs action and conditions; tag rules also need tags. First terminal match wins; tag continues. Omit to clear rules when putting an empty list.",
+      ),
+    raw: z
+      .string()
+      .optional()
+      .describe("Raw MIME sample for action=test. Prefer this or message."),
+    message: z
+      .record(z.unknown())
+      .optional()
+      .describe(
+        "Structured sample for action=test: from, to, subject, text, headers, attachments, spf/dkim/dmarc, sizeBytes.",
+      ),
   },
   async () => stub(),
 );
