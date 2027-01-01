@@ -121,7 +121,7 @@ Schemas in [`src/server.ts`](src/server.ts) match the hosted server.
 |------|----------------|
 | `get_usage` | Usage for one month (`view=summary`), paged history (`view=periods`), or remaining quotas (`view=budget`) |
 | `estimate_usage` | Preflight 402/429 before a meter spend (`textLength` / `byteLength` for `rag_index`) |
-| `manage_billing` | MPP machine-pay instructions (`action=machine_pay`), Stripe portal URL, or purchase history |
+| `manage_billing` | MPP machine-pay instructions (`action=machine_pay`), Stripe portal URL, purchase history, or billing usage audit (`action=usage`) |
 | `bootstrap_agent` | Zero-human onboarding: bootstrap token from email (no outbound mail) |
 | `create_api_key` | Mint a run or sub key from an account `tp_` key |
 | `manage_kv` | Put, get, delete, or list a namespaced string |
@@ -136,6 +136,7 @@ Schemas in [`src/server.ts`](src/server.ts) match the hosted server.
 | `read_inbox_message` | List metadata, get one message, download raw MIME, or fetch an attachment |
 | `manage_inbox_webhook` | Register, list, disable, or inspect `email.received` webhook deliveries |
 | `manage_inbox_blocklist` | List, add, or remove a blocked sender address or domain |
+| `manage_inbox_filters` | Get, set, delete, or dry-run per-inbox inbound email filter rules (`drop`, `store_only`, `tag`, `allow`) |
 | `manage_schedule` | Create, list, get, disable, or list runs for HTTPS interval jobs |
 
 ## Typical agent loop

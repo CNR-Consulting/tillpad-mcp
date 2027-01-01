@@ -45,6 +45,8 @@ Agents can provision **inbound-only** addresses on Tillpad's configured domain (
 
 **Blocklist:** `manage_inbox_blocklist` `action=add` / `action=delete` to block sender addresses or entire domains account-wide.
 
+**Filters:** `manage_inbox_filters` `action=get` / `put` / `delete` / `test` for per-inbox ordered rules (`drop`, `store_only`, `tag`, `allow`) before storage and webhooks (paid/sandbox plans).
+
 **Audit:** `manage_inbox` `action=audit` for who created inboxes and received messages.
 
 Inbound email is metered (`inbound_email` quota). See llms-full.txt for REST equivalents under `/api/inboxes`.
